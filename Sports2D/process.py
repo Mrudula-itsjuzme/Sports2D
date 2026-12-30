@@ -1610,6 +1610,9 @@ def process_fun(config_dict, video_file, time_range, frame_rate, output_dir):
     reject_outliers = config_dict.get('post-processing').get('reject_outliers', False)
     handle_LR_swap = config_dict.get('post-processing').get('handle_LR_swap', True)
     lr_swap_method = config_dict.get('post-processing').get('LR_swap_method', 'offline')
+    lr_swap_prior_reference_fps = float(config_dict.get('post-processing').get('LR_swap_prior_reference_fps', 0.0))
+    if not np.isfinite(lr_swap_prior_reference_fps) or lr_swap_prior_reference_fps < 0:
+        raise ValueError('LR_swap_prior_reference_fps must be finite and nonnegative')
     if isinstance(handle_LR_swap, str):
         if handle_LR_swap.lower() in ('false', 'none', 'off', '0'):
             handle_LR_swap = False
@@ -2188,7 +2191,8 @@ def process_fun(config_dict, video_file, time_range, frame_rate, output_dir):
 
                 (all_frames_X_person, all_frames_Y_person), score_df, swap_stats = correct_limb_swaps_viterbi(
                     (all_frames_X_person, all_frames_Y_person), person_scores_seq=all_frames_scores_person,
-                    height_px=height_px_person, pairs_by_group=bilateral_pairs_names, min_confidence=keypoint_likelihood_threshold)
+                    height_px=height_px_person, pairs_by_group=bilateral_pairs_names, min_confidence=keypoint_likelihood_threshold,
+                    fps=fps, prior_reference_fps=lr_swap_prior_reference_fps or None)
                 if score_df is not None:
                     all_frames_scores_person = score_df
                     all_frames_scores_processed[:, idx_person, :] = score_df.values

@@ -160,6 +160,7 @@ sections_to_keep = 'all' # 'all', 'largest', 'first', 'last'
 min_chunk_size = 10     # Minimum number of valid frames in a row to keep a chunk of data for a person
 handle_LR_swap = true      # Correct left/right keypoint swaps
 LR_swap_method = 'offline' # 'offline' or 'live'. offline is more powerful but the corrected live preview is lost. 'offline' if not specified
+LR_swap_prior_reference_fps = 0.0 # Experimental: positive reference FPS scales the offline state prior by reference/recording FPS. 0 keeps the original per-frame prior.
 reject_outliers = true  # Hampel filter for outlier rejection before other filtering methods. Rejects outliers that are outside of a 95% confidence interal from the median in a sliding window of size 7.
 
 filter = true

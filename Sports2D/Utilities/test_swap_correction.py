@@ -568,3 +568,107 @@ def test_multi_person_pipeline_integration():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# FPS regression cases: codeman101, PR #41 (29 December 2026).
+FPS_TEST_GROUPS = {"Hip": [(0, 1), (2, 3)]}
+
+def _fps_stationary(fps, phase=0):
+    stride = 240 // fps
+    seconds = np.arange(phase, 480, stride) / 240.0
+    clean = np.broadcast_to(
+        [[235., 350.], [265., 350.], [235., 480.], [265., 480.]],
+        (len(seconds), 4, 2),
+    ).copy()
+    swap = (seconds >= .875) & (seconds < 1.125)
+    corrupt = clean.copy()
+    corrupt[swap] = corrupt[swap][:, [1, 0, 3, 2]]
+    return clean, corrupt, swap
+
+@pytest.mark.parametrize("fps", [30, 60, 120, 240])
+def test_elapsed_prior_recovers_fixed_duration_swap(fps):
+    for phase in range(240 // fps):
+        clean, corrupt, swap = _fps_stationary(fps, phase)
+        confidence = np.ones(corrupt.shape[:2])
+        corrected, scores, stats = correct_limb_swaps_viterbi(
+            corrupt, confidence, height_px=500., pairs_by_group=FPS_TEST_GROUPS,
+            fps=fps, prior_reference_fps=60.,
+        )
+        assert stats["swapped_frames_by_group"]["Hip"] == np.flatnonzero(swap).tolist()
+        np.testing.assert_array_equal(corrected, clean)
+        np.testing.assert_array_equal(scores, confidence)
+
+@pytest.mark.parametrize("fps", [30, 60, 120, 240])
+def test_elapsed_prior_does_not_correct_clean_stationary(fps):
+    for phase in range(240 // fps):
+        clean, _, _ = _fps_stationary(fps, phase)
+        corrected, _, stats = correct_limb_swaps_viterbi(
+            clean, height_px=500., pairs_by_group=FPS_TEST_GROUPS, fps=fps, prior_reference_fps=60.
+        )
+        assert stats["total_swapped_frames"] == 0
+        np.testing.assert_array_equal(corrected, clean)
+
+@pytest.mark.parametrize("fps", [30, 60, 120, 240])
+def test_elapsed_prior_does_not_correct_smooth_crossing(fps):
+    for phase in range(240 // fps):
+        t = np.arange(phase, 480, 240 // fps) / 240.
+        center = 250 + 14 * np.sin(2*np.pi*t)
+        sep = 24 * np.cos(2*np.pi*.7*t)
+        k = np.zeros((len(t),4,2))
+        for l,r,y in ((0,1,350),(2,3,480)):
+            k[:,l,0],k[:,r,0] = center-sep, center+sep
+            k[:,l,1],k[:,r,1] = y+7*np.sin(2*np.pi*.7*t), y-7*np.sin(2*np.pi*.7*t)
+        corrected, _, stats = correct_limb_swaps_viterbi(
+            k, height_px=500., pairs_by_group=FPS_TEST_GROUPS, fps=fps, prior_reference_fps=60.
+        )
+        assert stats["total_swapped_frames"] == 0
+        np.testing.assert_array_equal(corrected, k)
+
+def test_default_prior_remains_backward_compatible():
+    # This characterizes the existing behavior, not desired future behavior.
+    for fps,expected in ((120,30),(240,0)):
+        _, corrupt, _ = _fps_stationary(fps)
+        _, _, stats = correct_limb_swaps_viterbi(
+            corrupt, height_px=500., pairs_by_group=FPS_TEST_GROUPS
+        )
+        assert stats["total_swapped_frames"] == expected
+
+
+
+@pytest.mark.parametrize("fps,reference", [(None, 60.), (0., 60.), (float("nan"), 60.),
+                                            (120., 0.), (120., -1.), (120., float("inf"))])
+def test_viterbi_prior_rejects_invalid_calibration(fps, reference):
+    clean, _, _ = _fps_stationary(120)
+    with pytest.raises(ValueError, match="finite and positive"):
+        correct_limb_swaps_viterbi(clean, height_px=500., pairs_by_group=FPS_TEST_GROUPS,
+                                   fps=fps, prior_reference_fps=reference)
+
+
+@pytest.mark.parametrize("unavailable_confidence", [float("nan"), float("inf"), 0.1])
+def test_viterbi_unknown_confidence_does_not_drive_swap(unavailable_confidence):
+    clean = np.tile(np.array([[150., 350.], [350., 350.],
+                              [150., 480.], [350., 480.]]), (60, 1, 1))
+    corrupt = clean.copy()
+    corrupt[25:35] = corrupt[25:35][:, [1, 0, 3, 2]]
+    scores = np.ones(corrupt.shape[:2])
+    scores[25:35] = unavailable_confidence
+    corrected, _, stats = correct_limb_swaps_viterbi(
+        corrupt, scores, height_px=500., pairs_by_group=FPS_TEST_GROUPS,
+    )
+    # No trusted observations support correcting those frames; leave them for
+    # the downstream confidence/interpolation policy.
+    assert stats["total_swapped_frames"] == 0
+    np.testing.assert_array_equal(corrected, corrupt)
+
+
+def test_viterbi_calibrated_prior_keeps_coordinates_and_scores_aligned():
+    _, corrupt, swap = _fps_stationary(240)
+    scores = np.tile([0.8, 0.9, 0.7, 1.0], (len(corrupt), 1))
+    expected = scores.copy()
+    expected[swap] = expected[swap][:, [1, 0, 3, 2]]
+    _, corrected_scores, stats = correct_limb_swaps_viterbi(
+        corrupt, scores, height_px=500., pairs_by_group=FPS_TEST_GROUPS,
+        fps=240., prior_reference_fps=60.,
+    )
+    assert stats["total_swapped_frames"] == int(swap.sum())
+    np.testing.assert_array_equal(corrected_scores, expected)

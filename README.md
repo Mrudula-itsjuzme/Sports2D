@@ -692,6 +692,7 @@ sports2d --help
 'save_graphs': ["", "save position and angle plots of raw and processed results. true if not specified"],
 'handle_LR_swap': ["", "correct clear temporal left/right body keypoint swaps before angle computation. false if not specified"],
 'LR_swap_method': ["", "'offline' or 'live'. offline is more powerful but the corrected live preview is lost. 'offline' if not specified"],
+'LR_swap_prior_reference_fps': ["", "experimental: positive reference FPS scales the offline swapped-state prior by reference/recording FPS. 0 (default) preserves legacy behavior. No universally validated reference rate yet"],
 'joint_angles': ["j", '"Right ankle" "Left ankle" "Right knee" "Left knee" "Right hip" "Left hip" "Right shoulder" "Left shoulder" "Right elbow" "Left elbow" if not specified'],
 'segment_angles': ["s", '"Right foot" "Left foot" "Right shank" "Left shank" "Right thigh" "Left thigh" "Pelvis" "Trunk" "Shoulders" "Head" "Right arm" "Left arm" "Right forearm" "Left forearm" if not specified'],
 'save_vid': ["V", "save processed video. true if not specified"],

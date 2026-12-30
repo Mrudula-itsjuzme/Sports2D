@@ -338,7 +338,8 @@ def correct_limb_swaps(person_keypoints, person_scores, previous_keypoints, heig
 
 
 def correct_limb_swaps_viterbi(person_keypoints_seq, person_scores_seq=None, height_px=None, pairs_by_group=None,
-                               lambda_enter=0.04, lambda_exit=0.04, lambda_prior=0.001, min_confidence=0.3, max_gap=10):
+                               lambda_enter=0.04, lambda_exit=0.04, lambda_prior=0.001, min_confidence=0.3, max_gap=10,
+                               fps=None, prior_reference_fps=None):
     '''
     Offline temporal left/right limb assignment swap correction using a
     two-state Viterbi filter per bilateral group (e.g. lower body, upper body).
@@ -355,6 +356,10 @@ def correct_limb_swaps_viterbi(person_keypoints_seq, person_scores_seq=None, hei
     - lambda_enter: cost penalty for transitioning from nominal to swapped state (fraction of height)
     - lambda_exit: cost penalty for transitioning from swapped to nominal state (fraction of height)
     - lambda_prior: per-frame regularization penalty on swapped state
+    - fps: effective recording frame rate, required when prior_reference_fps is set
+    - prior_reference_fps: optional calibration rate for lambda_prior; scale the prior by
+      reference_fps / fps to make a fixed-duration swap carry approximately the same prior cost.
+      None preserves existing behavior. This does not normalize motion or max_gap.
     - min_confidence: minimum score for a keypoint observation to contribute to displacement
     - max_gap: maximum number of consecutive unobserved frames across which to bridge displacement
 
@@ -364,6 +369,12 @@ def correct_limb_swaps_viterbi(person_keypoints_seq, person_scores_seq=None, hei
     - swap_stats: dict containing swap events and per-frame states for each group
     '''
     
+    if prior_reference_fps is not None:
+        if (fps is None or not np.isfinite(fps) or fps <= 0 or
+                not np.isfinite(prior_reference_fps) or prior_reference_fps <= 0):
+            raise ValueError("fps and prior_reference_fps must be finite and positive")
+        lambda_prior *= float(prior_reference_fps) / float(fps)
+
     is_dataframe = False
     col_names = None
     df_index = None
@@ -454,8 +465,8 @@ def correct_limb_swaps_viterbi(person_keypoints_seq, person_scores_seq=None, hei
                     continue
 
                 if scores_arr is not None:
-                    if (scores_arr[t, l_idx] < min_confidence or scores_arr[t, r_idx] < min_confidence or
-                        scores_arr[comp_t, l_idx] < min_confidence or scores_arr[comp_t, r_idx] < min_confidence):
+                    pair_scores = scores_arr[np.ix_([t, comp_t], [l_idx, r_idx])]
+                    if not np.all(np.isfinite(pair_scores)) or np.any(pair_scores < min_confidence):
                         continue
 
                 valid_p_t.append(p_idx)
